@@ -30,10 +30,12 @@ if exist "%D%" if not exist "%D%\.cpp-notebook" echo The folder %D% already exis
 if not exist "%D%" mkdir "%D%" || exit /b 1
 echo cpp-notebook> "%D%\.cpp-notebook"
 echo [1/4] Downloading the package manager...
-if not exist "%D%\micromamba.tar.bz2" curl.exe -fsSL --retry 3 -o "%D%\micromamba.tar.bz2" https://micro.mamba.pm/api/micromamba/win-64/latest || exit /b 1
+if not exist "%D%\Library\bin\micromamba.exe" curl.exe -fsSL --retry 3 -o "%D%\micromamba.tar.bz2" https://micro.mamba.pm/api/micromamba/win-64/latest || exit /b 1
 if not exist "%D%\Library\bin\micromamba.exe" "%SystemRoot%\System32\tar.exe" -xf "%D%\micromamba.tar.bz2" -C "%D%" Library/bin/micromamba.exe || exit /b 1
 echo [2/4] Installing xeus-cpp and JupyterLab in %D% (a few minutes)...
-if not exist "%D%\env\python.exe" "%D%\Library\bin\micromamba.exe" create -y -q --no-rc -p "%D%\env" -c conda-forge --override-channels python=3.13 xeus-cpp=0.10.0 cppinterop=1.9.0 xeus=6.0.6 xeus-zmq=4.0.2 jupyterlab nbclient || exit /b 1
+if not exist "%D%\env-complete" if exist "%D%\env" rmdir /s /q "%D%\env"
+if not exist "%D%\env-complete" "%D%\Library\bin\micromamba.exe" create -y -q --no-rc -p "%D%\env" -c conda-forge --override-channels python=3.13 xeus-cpp=0.10.0 cppinterop=1.9.0 xeus=6.0.6 xeus-zmq=4.0.2 jupyterlab nbclient || exit /b 1
+echo ok> "%D%\env-complete"
 "%D%\env\python.exe" -c "%PY%" "%~f0" "%D%" install
 set "RC=%ERRORLEVEL%"
 if "%~1"=="" pause
@@ -70,6 +72,10 @@ if [ ! -x "$D/micromamba" ]; then
   chmod +x "$D/micromamba.part"; mv "$D/micromamba.part" "$D/micromamba"
 fi
 echo "[2/4] Installing xeus-cpp and JupyterLab in $D (a few minutes)..."
-[ -x "$D/env/bin/python" ] || "$D/micromamba" create -y -q --no-rc -p "$D/env" -c conda-forge --override-channels python=3.13 xeus-cpp=0.10.0 cppinterop=1.9.0 xeus=6.0.6 xeus-zmq=4.0.2 jupyterlab nbclient
+if [ ! -f "$D/env-complete" ]; then
+  rm -rf "$D/env"
+  "$D/micromamba" create -y -q --no-rc -p "$D/env" -c conda-forge --override-channels python=3.13 xeus-cpp=0.10.0 cppinterop=1.9.0 xeus=6.0.6 xeus-zmq=4.0.2 jupyterlab nbclient
+  echo ok > "$D/env-complete"
+fi
 rc=0; "$D/env/bin/python" -c "$PY" "$SELF" "$D" install || rc=$?
 exit $rc

@@ -1,9 +1,8 @@
 name: test
 on: { workflow_dispatch: {}, push: { paths: ['src/**', 'tests/**', 'cpp-notebook.cmd', '.github/workflows/test.yml'] } }
-concurrency: { group: test, cancel-in-progress: true }
 jobs:
   install:
-    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-22.04, ubuntu-24.04-arm, windows-latest, windows-2022] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: { run: { shell: bash } }
@@ -16,6 +15,11 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: call cpp-notebook.cmd install
+      - name: run the installer again, as after an interrupted download
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then rm -f /c/cpp-notebook/env-complete; cmd //c "cpp-notebook.cmd install"; else rm -f "$HOME/.cpp-notebook/env-complete"; sh cpp-notebook.cmd; fi
+      - name: size
+        run: if [ "$RUNNER_OS" = Windows ]; then du -sh /c/cpp-notebook; else du -sh "$HOME/.cpp-notebook"; fi | sed 's/^/Installed size /'
       - name: test
         run: |
           if [ "$RUNNER_OS" = Windows ]; then PY=/c/cpp-notebook/env/python.exe; else PY="$HOME/.cpp-notebook/env/bin/python"; fi
