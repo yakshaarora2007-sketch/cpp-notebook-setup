@@ -1,8 +1,8 @@
 name: test
-on: { workflow_dispatch: {}, push: { paths: ['src/**', 'tests/**', 'cpp-notebook.cmd', '.github/workflows/test.yml'] } }
+on: { workflow_dispatch: { inputs: { os: { description: 'JSON list of machines', default: '["ubuntu-22.04"]' } } }, push: { paths: ['src/**', 'tests/**', 'cpp-notebook.cmd', '.github/workflows/test.yml'] } }
 jobs:
   install:
-    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-22.04, ubuntu-24.04-arm, windows-latest, windows-2022] } }
+    strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.os || '[\"macos-latest\",\"macos-15-intel\",\"ubuntu-latest\",\"ubuntu-22.04\",\"ubuntu-24.04-arm\",\"windows-latest\",\"windows-2022\"]') }}" } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: { run: { shell: bash } }

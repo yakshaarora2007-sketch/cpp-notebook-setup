@@ -37,7 +37,7 @@ static int process_cell(const char* code) {
     std::vector<cells::Chunk> cs; std::string err;
     if (!cells::split(code, cs)) { emit(cells::g_why.empty() ? "error: this cell could not be understood\n" : cells::g_why); return 1; }
     if (cs.empty()) return 0;
-    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { g_show = true; std::string e; run_again("#include \"" + g_dir + "show.hpp\"", e); }
+    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { std::string e; g_show = !run_again("#include \"" + g_dir + "show.hpp\"", e); if (!g_show) debug("show.hpp: " + e); }
     std::string first; int rc = 1; bool redef = false, reinit = false, updated = false;
     // Try: normal; new level for everything; and the same without recompiling dependent code from other cells.
     for (int attempt = 0; attempt < 4; ++attempt) {

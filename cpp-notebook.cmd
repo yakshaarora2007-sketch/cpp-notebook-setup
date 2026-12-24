@@ -167,12 +167,14 @@ def self_test(helper):
     import nbclient, nbformat; v = nbformat.v4
     main = '#include <iostream>\n#include <stdexcept>\nusing namespace std;\nint main() { cout << "hello" << endl; return 0; }'
     cells = [(main, 'hello\n'), (main, 'hello\n'), ('try { throw runtime_error("boom"); } catch (const exception& e) { cout << e.what(); }', 'boom'), ('6*7', '42\n')] if helper else [('#include <iostream>', ''), ('std::cout << 42;', '42')]
-    nb = v.new_notebook(cells=[v.new_code_cell(c) for c, _ in cells])
+    nb = v.new_notebook(cells=[v.new_code_cell(c) for c, _ in cells]); log = os.path.join(ROOT, 'log.txt'); os.environ['CPP_NOTEBOOK_LOG'] = log
+    if os.path.exists(log): os.remove(log)
+    details = lambda: '\n' + open(log, errors='replace').read()[-3000:] if os.path.exists(log) else ''
     try: nbclient.NotebookClient(nb, timeout=60, startup_timeout=90, kernel_name=KERNEL).execute(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception as e: return '%s: %s' % (type(e).__name__, str(e)[-1500:])
+    except Exception as e: return '%s: %s' % (type(e).__name__, str(e)[-1500:]) + details()
     for c, (_, want) in zip(nb.cells, cells):
         got = ''.join(o.get('text', '') for o in c.outputs)
-        if got != want: return 'expected %r but got %r' % (want, got)
+        if got != want: return 'expected %r but got %r' % (want, got) + details()
     return None
 
 def main():
@@ -560,7 +562,7 @@ static int process_cell(const char* code) {
     std::vector<cells::Chunk> cs; std::string err;
     if (!cells::split(code, cs)) { emit(cells::g_why.empty() ? "error: this cell could not be understood\n" : cells::g_why); return 1; }
     if (cs.empty()) return 0;
-    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { g_show = true; std::string e; run_again("#include \"" + g_dir + "show.hpp\"", e); }
+    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { std::string e; g_show = !run_again("#include \"" + g_dir + "show.hpp\"", e); if (!g_show) debug("show.hpp: " + e); }
     std::string first; int rc = 1; bool redef = false, reinit = false, updated = false;
     // Try: normal; new level for everything; and the same without recompiling dependent code from other cells.
     for (int attempt = 0; attempt < 4; ++attempt) {
