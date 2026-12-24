@@ -133,11 +133,11 @@ sh cpp-notebook.cmd uninstall
 
 - Code that badly corrupts memory, such as writing far past the end of an array, can still crash the kernel. Restart it.
 - Variables keep their old type after you edit a struct. Run the cell that creates them again.
-- With Visual Studio's newest compiler (14.52 and later), `std::format` does not compile. Everything else works. The Build Tools 2022 command above installs a version without this problem.
+- `std::format` needs g++ 13 or newer on Linux (Ubuntu 24.04 or later). On Windows it does not compile with Visual Studio's newest compiler (14.52 and later); the Build Tools 2022 command above installs a version where it works.
 - Libraries that need linking, such as SDL or Boost.Filesystem, are not set up. Header-only libraries work.
 
 ## Tested on
 
-macOS (Apple Silicon and Intel), Ubuntu (x64 and ARM64) and Windows, with the [automatic tests](https://github.com/yakshaarora2007-sketch/cpp-notebook-setup/actions) in this repository. Other Linux systems should work but are not tested.
+macOS (Apple Silicon and Intel), Ubuntu 22.04 and 24.04 or later (x64 and ARM64), and Windows with Visual Studio 2022 and 2026, with the [automatic tests](https://github.com/yakshaarora2007-sketch/cpp-notebook-setup/actions) in this repository. Other Linux systems should work but are not tested.
 
 `cpp-notebook.cmd` is generated from `src/` by `python build.py`.

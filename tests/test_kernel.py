@@ -47,13 +47,13 @@ bad = n = 0
 def check(ok, *what):
     global bad, n; n += 1
     if not ok: bad += 1; print('FAIL', *what, flush=True)
-# Visual Studio 14.52's <format> needs a newer clang than xeus-cpp 0.10 contains
-KNOWN = 'call to implicitly-deleted default constructor' if WIN else None
+# Visual Studio 14.52's <format> needs a newer clang than xeus-cpp 0.10 contains; g++ before 13 has no <format>
+KNOWN = 'call to implicitly-deleted default constructor' if WIN else "'format' file not found"
 for name, res in run_all({k: [c for c, _ in v] for k, v in T.items()}, KERNEL):
     for i, (c, e) in enumerate(T[name]):
         st, got = res[i] if i < len(res) else ('MISSING', '')
         ok = got == e[1:] if e[:1] == '=' else e[1:] in got if e[:1] == '~' else got.startswith('ERR') if e == 'ERR' else got == e
-        if name == 'format' and KNOWN and KNOWN in got: print('known problem: std::format with this Visual Studio'); continue
+        if name == 'format' and KNOWN in got: print('known limit: std::format is not available with this C++ library'); break
         check(st == 'ok' and ok, name, i, repr(c[-90:]), 'want', repr(e), 'got', st, repr(got[:500]))
 # Interactive parts: stop button, input, completion
 km = KernelManager(kernel_name=KERNEL); km.start_kernel(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); kc = km.client(); kc.start_channels(); kc.wait_for_ready(timeout=60)
