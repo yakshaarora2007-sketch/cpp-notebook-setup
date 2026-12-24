@@ -533,6 +533,10 @@ static Api api;
 static void debug(const std::string& s) { static const char* p = getenv("CPP_NOTEBOOK_LOG"); if (p) if (FILE* f = fopen(p, "a")) { fprintf(f, "%s\n", s.c_str()); fclose(f); } }     // for bug reports
 static int run(const std::string& code, std::string& err);
 static std::string pretty(const std::string& symbol);
+// After some errors clang-repl rejects the next input as well, without saying why. Nothing has run then, so try again.
+static int run_again(const std::string& code, std::string& err) {
+    int rc = 0; for (int i = 0; i < 4; ++i) { err.clear(); rc = run(code, err); if (!rc || err.find("error") != err.npos || err.find("Failed to execute") != err.npos) break; debug("silent failure, retrying"); } return rc;
+}
 static std::string tidy(const std::string& e) {       // drop clang-repl noise the user cannot act on
     std::string r; size_t p = 0; while (p < e.size()) { auto q = e.find('\n', p); if (q == std::string::npos) q = e.size(); auto l = e.substr(p, q - p); p = q + 1;
         if (auto k = l.find("Symbols not found: ["); k != std::string::npos) {
@@ -550,7 +554,7 @@ static int process_cell(const char* code) {
     std::vector<cells::Chunk> cs; std::string err;
     if (!cells::split(code, cs)) { emit(cells::g_why.empty() ? "error: this cell could not be understood\n" : cells::g_why); return 1; }
     if (cs.empty()) return 0;
-    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { g_show = true; std::string e; run("#include \"" + g_dir + "show.hpp\"", e); }
+    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { g_show = true; std::string e; run_again("#include \"" + g_dir + "show.hpp\"", e); }
     std::string first; int rc = 1; bool redef = false, reinit = false, updated = false;
     // Try: normal; new level for everything; and the same without recompiling dependent code from other cells.
     for (int attempt = 0; attempt < 4; ++attempt) {
@@ -559,7 +563,7 @@ static int process_cell(const char* code) {
         cells::Plan p; cells::plan(cs, g_state, force, p, deps); updated |= !p.updated.empty(); bool ran = false; rc = 0; err.clear(); std::string all;
         for (auto& step : p.steps) {
             err.clear();
-            try { rc = run(step.code, err); } catch (...) { g_state = step.after; emit(all + err); throw; }     // it compiled, so its definitions exist
+            try { rc = run_again(step.code, err); } catch (...) { g_state = step.after; emit(all + err); throw; }     // it compiled, so its definitions exist
             if (rc) break; all += err; if (step.runs) { ran = true; g_state = step.after; }
         }
         if (rc == 0) { if (!p.steps.empty()) g_state = p.steps.back().after; if (updated && !deps) std::cerr << "note: code in earlier cells no longer compiles with this change and still uses the old version; update those cells\n" << std::flush; return rc; }
@@ -580,7 +584,7 @@ static void members(std::vector<std::string>& out, const std::string& before, co
     using P = void*; if (!api.GetNamed || !api.GetRet || !api.GetPointee || !api.GetScope || !api.GetMethods || !api.GetName || !api.IsPublic || !api.NumBases || !api.Base || !api.GetFields || !api.IsPublicVar) return;
     std::string id = "__xcpp_probe" + std::to_string(++cells::State::next_id), err, tail; for (auto it = open.rbegin(); it != open.rend(); ++it) if (*it == '}') { tail += '}'; } if (!tail.empty()) tail.pop_back();
     // Unclosed inner blocks are fine: return from inside them.
-    try { if (run("inline auto " + id + "() { " + before + " return ::__xcpp::ptr(" + object + "); " + tail + "}", err)) { debug("probe failed: " + err); return; } } catch (const std::exception& e) { debug(std::string("probe threw: ") + e.what()); return; }
+    try { if (run_again("inline auto " + id + "() { " + before + " return ::__xcpp::ptr(" + object + "); " + tail + "}", err)) { debug("probe failed: " + err); return; } } catch (const std::exception& e) { debug(std::string("probe threw: ") + e.what()); return; }
     P f = api.GetNamed(id, nullptr); P ty = f ? api.GetRet(f) : nullptr; P pt = ty ? api.GetPointee(ty) : nullptr; std::vector<P> todo; if (P s = pt ? api.GetScope(pt) : nullptr) todo.push_back(s);
     debug("probe type " + std::to_string(!!f) + std::to_string(!!ty) + std::to_string(!!pt) + std::to_string(todo.size()));
     for (size_t i = 0; i < todo.size() && i < 32; ++i) {
