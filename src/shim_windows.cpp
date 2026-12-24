@@ -17,6 +17,8 @@
 #include <vector>
 #include <new>
 #include <stdexcept>
+#include <string>
+#include <vector>
 #include <typeinfo>
 #include <type_traits>
 #include <io.h>

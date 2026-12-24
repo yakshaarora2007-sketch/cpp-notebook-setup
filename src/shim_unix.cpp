@@ -102,8 +102,8 @@ static void on_interrupt(int, siginfo_t*, void* uc) {
     if (!g_running) return;
     if (!pthread_equal(pthread_self(), g_main)) { pthread_kill(g_main, SIGINT); return; }
     if (!g_guard || !g_guard->active) return;
-    Dl_info i; if (!dladdr(program_counter(uc), &i) || ++g_int_tries > 400) stop("Interrupted");
-    itimerval t{}; t.it_value.tv_usec = 5000; setitimer(ITIMER_REAL, &t, nullptr);
+    Dl_info i; if (!dladdr(program_counter(uc), &i) || ++g_int_tries > 8000) stop("Interrupted");
+    itimerval t{}; t.it_value.tv_usec = 250; setitimer(ITIMER_REAL, &t, nullptr);
 }
 static std::string describe_current();
 static void on_terminate() {
@@ -226,7 +226,14 @@ EXPORT int __fprintf_chk(FILE* f, int, const char* fmt, ...) { VA(vfprintf(f, fm
 #endif
 // Thread-local variables: the JIT uses emulated TLS.
 struct EmuTls { size_t size, align; void* index; void* init; };
+// A thread-local variable of a real library (libstdc++ has some): `init` names it, and dlsym gives this thread's copy.
+static const size_t k_native_tls = ~size_t(0);
+static void* native_tls(const char* name) {
+    static std::map<std::string, EmuTls>* made; if (!made) made = new std::map<std::string, EmuTls>;
+    if (!dlsym(RTLD_DEFAULT, name)) return nullptr; auto it = made->emplace(name, EmuTls{}).first; it->second = { k_native_tls, 0, nullptr, (void*)it->first.c_str() }; return &it->second;
+}
 EXPORT void* __emutls_get_address(EmuTls* c) {
+    if (c->size == k_native_tls) return dlsym(RTLD_DEFAULT, (const char*)c->init);
     static thread_local std::map<EmuTls*, void*>* vars; if (!vars) vars = new std::map<EmuTls*, void*>; void*& p = (*vars)[c];
     if (!p) { if (posix_memalign(&p, std::max<size_t>(c->align, 16), c->size ? c->size : 1)) throw std::bad_alloc(); if (c->init) memcpy(p, c->init, c->size); else memset(p, 0, c->size); } return p;
 }
@@ -282,7 +289,7 @@ extern "C" EXPORT void* HOOK(dlsym)(void* h, const char* n) NOEXC {
 #else
     void* r = real_dlsym(h, n);
 #endif
-    if (!r && n && g_running && GUARDED && in_compiler(__builtin_return_address(0))) r = undefined_function(n);
+    if (!r && n && g_running && GUARDED && in_compiler(__builtin_return_address(0))) r = !strncmp(n, "__emutls_v.", 11) ? native_tls(n + 11) : undefined_function(n);
     return r;
 }
 

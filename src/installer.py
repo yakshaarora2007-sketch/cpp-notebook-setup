@@ -1,5 +1,5 @@
 # Runs inside the freshly created environment. argv: this file, install folder, action
-import json, os, re, shutil, subprocess, sys, sysconfig
+import json, os, platform, re, shutil, subprocess, sys, sysconfig
 SELF, ROOT, ACTION = sys.argv[1], os.path.abspath(sys.argv[2]), (sys.argv[3:] or ['install'])[0]
 WIN, MAC = os.name == 'nt', sys.platform == 'darwin'
 KERNEL, TITLE = 'cpp-notebook', 'C++20 (cpp-notebook)'
@@ -46,7 +46,7 @@ def build_windows():
             if os.path.exists(os.path.join(SHARE, dll)): os.remove(os.path.join(SHARE, dll))
             break
         except OSError: n += 1
-    r = script('cl /nologo /LD /MD /EHsc /O2 /std:c++20 /wd4297 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS shim_windows.cpp /Fe:%s /link /DEF:all.def' % dll)
+    r = script('cl /nologo /LD /MD /EHsc /O2 /std:c++20 /wd4297 /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS shim_windows.cpp /Fe:%s /link /DEF:all.def' % dll)
     for f in os.listdir(SHARE):
         if f.endswith(('.obj', '.lib', '.exp', '.sym')): os.remove(os.path.join(SHARE, f))
     p = os.path.join(SHARE, dll)
@@ -65,6 +65,8 @@ def build_unix():
 def write_kernel(helper):
     pre = os.path.join(ENV, 'Library') if WIN else ENV
     argv = [fwd(os.path.join(pre, 'bin', 'xcpp')), '-f', '{connection_file}', '-resource-dir', fwd(os.path.join(pre, 'lib', 'clang', '21')), '-I', fwd(os.path.join(pre, 'include')), '-std=c++20', '-D_LIBCPP_DISABLE_AVAILABILITY']
+    if WIN: argv.append('-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH')      # a newer Visual Studio than this clang expects
+    if platform.machine() == 'aarch64': argv.append('-mno-outline-atomics')
     spec = {'display_name': TITLE, 'language': 'cpp', 'metadata': {'debugger': False}}
     if helper:
         text = open(os.path.join(SHARE, 'prelude.hpp')).read()

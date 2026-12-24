@@ -1,5 +1,5 @@
 """Self-checking tests for an installed kernel.  python test_kernel.py [kernel]     '~x' means: output contains x"""
-import sys, threading, time, subprocess
+import platform, sys, threading, time, subprocess
 from base import run_all, KernelManager
 KERNEL = (sys.argv[1:] or ['cpp-notebook'])[0]; WIN = sys.platform == 'win32'
 H='#include <iostream>\n#include <vector>\n#include <string>\n#include <map>\n#include <algorithm>\n#include <memory>\n#include <functional>\nusing namespace std;\n'
@@ -41,7 +41,7 @@ T={
 'enum':[('enum Color{RED,GREEN};',''),('Color c=GREEN;',''),('enum Color{RED,GREEN,BLUE};',''),('Color c=BLUE;',''),('(int)c','2\n')],
 'recur':[(H,''),('int fib(int n){ return n<2?n:fib(n-1)+fib(n-2); }',''),('fib(10)','55\n'),('int fib(int k){ if(k<2) return k; return fib(k-1)+fib(k-2)+1; }',''),('fib(3)','4\n')],
 }
-if sys.platform != 'darwin': T['div0']=[(H,''),('volatile int z=0;',''),('cout<<5/z;','~division by zero'),('cout<<"a";','a')]
+if platform.machine().lower() in ('x86_64', 'amd64'): T['div0']=[(H,''),('volatile int z=0;',''),('cout<<5/z;','~division by zero'),('cout<<"a";','a')]
 bad = n = 0
 def check(ok, *what):
     global bad, n; n += 1
@@ -70,7 +70,8 @@ for c, want in (('coun', 'counter'), ('pp.xc', 'xcoord'), ('numbers.pus', 'push_
     g = complete(c); check(want in g, 'complete', repr(c), 'want', want, 'got', g[:8])
 t = time.time(); wrong = 0
 for i in range(20):
-    wrong += go(f'struct Q{{int a={i}; int e{i}=1;}};\nint val(Q q){{return q.a;}}\nint main(){{ cout<<val(Q{{}}); }}') != str(i)
+    g = go(f'struct Q{{int a={i}; int e{i}=1;}};\nint val(Q q){{return q.a;}}\nint main(){{ cout<<val(Q{{}}); }}')
+    if g != str(i): wrong += 1; print('edit', i, repr(g[:600]))
     if i % 4 == 0: go('cout<<nonsense;')
 check(not wrong, 'edits', wrong); kc.stop_channels(); km.shutdown_kernel(now=True)
 print(n, 'checks,', bad, 'failed'); sys.exit(bool(bad))

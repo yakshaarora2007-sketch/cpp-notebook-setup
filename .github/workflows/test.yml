@@ -19,7 +19,8 @@ jobs:
       - name: test
         run: |
           if [ "$RUNNER_OS" = Windows ]; then PY=/c/cpp-notebook/env/python.exe; else PY="$HOME/.cpp-notebook/env/bin/python"; fi
-          cd tests && "$PY" -W ignore test_kernel.py
+          cd tests && "$PY" -W ignore test_kernel.py || { cat "$RUNNER_TEMP/log.txt" 2>/dev/null | head -c 3000 | sed 's/^/LOG error: /'; exit 1; }
+        env: { CPP_NOTEBOOK_LOG: '${{ runner.temp }}/log.txt' }
       - name: uninstall
         run: |
           if [ "$RUNNER_OS" = Windows ]; then cmd //c "cpp-notebook.cmd uninstall"; [ ! -e /c/cpp-notebook ]; else sh cpp-notebook.cmd uninstall; [ ! -e "$HOME/.cpp-notebook" ]; fi

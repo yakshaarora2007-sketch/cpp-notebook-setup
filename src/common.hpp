@@ -2,6 +2,8 @@
 // The including file provides run(code, messages) and pretty(symbol), and fills in `api`.
 #pragma once
 #include "cells.hpp"
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 struct Api {        // the functions of CppInterOp that we call
@@ -11,6 +13,7 @@ struct Api {        // the functions of CppInterOp that we call
     void (*Complete)(std::vector<std::string>&, const char*, unsigned, unsigned);
 };
 static Api api;
+static void debug(const std::string& s) { static const char* p = getenv("CPP_NOTEBOOK_LOG"); if (p) if (FILE* f = fopen(p, "a")) { fprintf(f, "%s\n", s.c_str()); fclose(f); } }     // for bug reports
 static int run(const std::string& code, std::string& err);
 static std::string pretty(const std::string& symbol);
 static std::string tidy(const std::string& e) {       // drop clang-repl noise the user cannot act on
@@ -60,8 +63,9 @@ static void members(std::vector<std::string>& out, const std::string& before, co
     using P = void*; if (!api.GetNamed || !api.GetRet || !api.GetPointee || !api.GetScope || !api.GetMethods || !api.GetName || !api.IsPublic || !api.NumBases || !api.Base || !api.GetFields || !api.IsPublicVar) return;
     std::string id = "__xcpp_probe" + std::to_string(++cells::State::next_id), err, tail; for (auto it = open.rbegin(); it != open.rend(); ++it) if (*it == '}') { tail += '}'; } if (!tail.empty()) tail.pop_back();
     // Unclosed inner blocks are fine: return from inside them.
-    try { if (run("inline auto " + id + "() { " + before + " return ::__xcpp::ptr(" + object + "); " + tail + "}", err)) return; } catch (...) { return; }
+    try { if (run("inline auto " + id + "() { " + before + " return ::__xcpp::ptr(" + object + "); " + tail + "}", err)) { debug("probe failed: " + err); return; } } catch (const std::exception& e) { debug(std::string("probe threw: ") + e.what()); return; }
     P f = api.GetNamed(id, nullptr); P ty = f ? api.GetRet(f) : nullptr; P pt = ty ? api.GetPointee(ty) : nullptr; std::vector<P> todo; if (P s = pt ? api.GetScope(pt) : nullptr) todo.push_back(s);
+    debug("probe type " + std::to_string(!!f) + std::to_string(!!ty) + std::to_string(!!pt) + std::to_string(todo.size()));
     for (size_t i = 0; i < todo.size() && i < 32; ++i) {
         std::vector<P> ms; api.GetMethods(todo[i], ms); for (P m : ms) { auto n = api.GetName(m); if (api.IsPublic(m) && !n.empty() && n[0] != '_' && n[0] != '~' && n.rfind("operator", 0) && n.rfind(prefix, 0) == 0 && std::find(out.begin(), out.end(), n) == out.end() && n != api.GetName(todo[i])) out.push_back(n); }
         ms.clear(); api.GetFields(todo[i], ms); for (P m : ms) { auto n = api.GetName(m); if (api.IsPublicVar(m) && !n.empty() && n[0] != '_' && n.rfind(prefix, 0) == 0) out.push_back(n); }

@@ -75,7 +75,7 @@ rc=0; "$D/env/bin/python" -c "$PY" "$SELF" "$D" install || rc=$?
 exit $rc
 #==INSTALLER==
 # Runs inside the freshly created environment. argv: this file, install folder, action
-import json, os, re, shutil, subprocess, sys, sysconfig
+import json, os, platform, re, shutil, subprocess, sys, sysconfig
 SELF, ROOT, ACTION = sys.argv[1], os.path.abspath(sys.argv[2]), (sys.argv[3:] or ['install'])[0]
 WIN, MAC = os.name == 'nt', sys.platform == 'darwin'
 KERNEL, TITLE = 'cpp-notebook', 'C++20 (cpp-notebook)'
@@ -122,7 +122,7 @@ def build_windows():
             if os.path.exists(os.path.join(SHARE, dll)): os.remove(os.path.join(SHARE, dll))
             break
         except OSError: n += 1
-    r = script('cl /nologo /LD /MD /EHsc /O2 /std:c++20 /wd4297 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS shim_windows.cpp /Fe:%s /link /DEF:all.def' % dll)
+    r = script('cl /nologo /LD /MD /EHsc /O2 /std:c++20 /wd4297 /D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS shim_windows.cpp /Fe:%s /link /DEF:all.def' % dll)
     for f in os.listdir(SHARE):
         if f.endswith(('.obj', '.lib', '.exp', '.sym')): os.remove(os.path.join(SHARE, f))
     p = os.path.join(SHARE, dll)
@@ -141,6 +141,8 @@ def build_unix():
 def write_kernel(helper):
     pre = os.path.join(ENV, 'Library') if WIN else ENV
     argv = [fwd(os.path.join(pre, 'bin', 'xcpp')), '-f', '{connection_file}', '-resource-dir', fwd(os.path.join(pre, 'lib', 'clang', '21')), '-I', fwd(os.path.join(pre, 'include')), '-std=c++20', '-D_LIBCPP_DISABLE_AVAILABILITY']
+    if WIN: argv.append('-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH')      # a newer Visual Studio than this clang expects
+    if platform.machine() == 'aarch64': argv.append('-mno-outline-atomics')
     spec = {'display_name': TITLE, 'language': 'cpp', 'metadata': {'debugger': False}}
     if helper:
         text = open(os.path.join(SHARE, 'prelude.hpp')).read()
@@ -517,6 +519,8 @@ inline void plan(const vector<Chunk>& cs, const State& in_st, bool force, Plan& 
 // The including file provides run(code, messages) and pretty(symbol), and fills in `api`.
 #pragma once
 #include "cells.hpp"
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 struct Api {        // the functions of CppInterOp that we call
@@ -526,6 +530,7 @@ struct Api {        // the functions of CppInterOp that we call
     void (*Complete)(std::vector<std::string>&, const char*, unsigned, unsigned);
 };
 static Api api;
+static void debug(const std::string& s) { static const char* p = getenv("CPP_NOTEBOOK_LOG"); if (p) if (FILE* f = fopen(p, "a")) { fprintf(f, "%s\n", s.c_str()); fclose(f); } }     // for bug reports
 static int run(const std::string& code, std::string& err);
 static std::string pretty(const std::string& symbol);
 static std::string tidy(const std::string& e) {       // drop clang-repl noise the user cannot act on
@@ -575,8 +580,9 @@ static void members(std::vector<std::string>& out, const std::string& before, co
     using P = void*; if (!api.GetNamed || !api.GetRet || !api.GetPointee || !api.GetScope || !api.GetMethods || !api.GetName || !api.IsPublic || !api.NumBases || !api.Base || !api.GetFields || !api.IsPublicVar) return;
     std::string id = "__xcpp_probe" + std::to_string(++cells::State::next_id), err, tail; for (auto it = open.rbegin(); it != open.rend(); ++it) if (*it == '}') { tail += '}'; } if (!tail.empty()) tail.pop_back();
     // Unclosed inner blocks are fine: return from inside them.
-    try { if (run("inline auto " + id + "() { " + before + " return ::__xcpp::ptr(" + object + "); " + tail + "}", err)) return; } catch (...) { return; }
+    try { if (run("inline auto " + id + "() { " + before + " return ::__xcpp::ptr(" + object + "); " + tail + "}", err)) { debug("probe failed: " + err); return; } } catch (const std::exception& e) { debug(std::string("probe threw: ") + e.what()); return; }
     P f = api.GetNamed(id, nullptr); P ty = f ? api.GetRet(f) : nullptr; P pt = ty ? api.GetPointee(ty) : nullptr; std::vector<P> todo; if (P s = pt ? api.GetScope(pt) : nullptr) todo.push_back(s);
+    debug("probe type " + std::to_string(!!f) + std::to_string(!!ty) + std::to_string(!!pt) + std::to_string(todo.size()));
     for (size_t i = 0; i < todo.size() && i < 32; ++i) {
         std::vector<P> ms; api.GetMethods(todo[i], ms); for (P m : ms) { auto n = api.GetName(m); if (api.IsPublic(m) && !n.empty() && n[0] != '_' && n[0] != '~' && n.rfind("operator", 0) && n.rfind(prefix, 0) == 0 && std::find(out.begin(), out.end(), n) == out.end() && n != api.GetName(todo[i])) out.push_back(n); }
         ms.clear(); api.GetFields(todo[i], ms); for (P m : ms) { auto n = api.GetName(m); if (api.IsPublicVar(m) && !n.empty() && n[0] != '_' && n.rfind(prefix, 0) == 0) out.push_back(n); }
@@ -1049,8 +1055,8 @@ static void on_interrupt(int, siginfo_t*, void* uc) {
     if (!g_running) return;
     if (!pthread_equal(pthread_self(), g_main)) { pthread_kill(g_main, SIGINT); return; }
     if (!g_guard || !g_guard->active) return;
-    Dl_info i; if (!dladdr(program_counter(uc), &i) || ++g_int_tries > 400) stop("Interrupted");
-    itimerval t{}; t.it_value.tv_usec = 5000; setitimer(ITIMER_REAL, &t, nullptr);
+    Dl_info i; if (!dladdr(program_counter(uc), &i) || ++g_int_tries > 8000) stop("Interrupted");
+    itimerval t{}; t.it_value.tv_usec = 250; setitimer(ITIMER_REAL, &t, nullptr);
 }
 static std::string describe_current();
 static void on_terminate() {
@@ -1173,7 +1179,14 @@ EXPORT int __fprintf_chk(FILE* f, int, const char* fmt, ...) { VA(vfprintf(f, fm
 #endif
 // Thread-local variables: the JIT uses emulated TLS.
 struct EmuTls { size_t size, align; void* index; void* init; };
+// A thread-local variable of a real library (libstdc++ has some): `init` names it, and dlsym gives this thread's copy.
+static const size_t k_native_tls = ~size_t(0);
+static void* native_tls(const char* name) {
+    static std::map<std::string, EmuTls>* made; if (!made) made = new std::map<std::string, EmuTls>;
+    if (!dlsym(RTLD_DEFAULT, name)) return nullptr; auto it = made->emplace(name, EmuTls{}).first; it->second = { k_native_tls, 0, nullptr, (void*)it->first.c_str() }; return &it->second;
+}
 EXPORT void* __emutls_get_address(EmuTls* c) {
+    if (c->size == k_native_tls) return dlsym(RTLD_DEFAULT, (const char*)c->init);
     static thread_local std::map<EmuTls*, void*>* vars; if (!vars) vars = new std::map<EmuTls*, void*>; void*& p = (*vars)[c];
     if (!p) { if (posix_memalign(&p, std::max<size_t>(c->align, 16), c->size ? c->size : 1)) throw std::bad_alloc(); if (c->init) memcpy(p, c->init, c->size); else memset(p, 0, c->size); } return p;
 }
@@ -1229,7 +1242,7 @@ extern "C" EXPORT void* HOOK(dlsym)(void* h, const char* n) NOEXC {
 #else
     void* r = real_dlsym(h, n);
 #endif
-    if (!r && n && g_running && GUARDED && in_compiler(__builtin_return_address(0))) r = undefined_function(n);
+    if (!r && n && g_running && GUARDED && in_compiler(__builtin_return_address(0))) r = !strncmp(n, "__emutls_v.", 11) ? native_tls(n + 11) : undefined_function(n);
     return r;
 }
 
@@ -1279,6 +1292,8 @@ __attribute__((constructor)) static void start() {
 #include <vector>
 #include <new>
 #include <stdexcept>
+#include <string>
+#include <vector>
 #include <typeinfo>
 #include <type_traits>
 #include <io.h>
