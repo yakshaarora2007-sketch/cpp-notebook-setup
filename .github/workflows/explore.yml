@@ -1,0 +1,24 @@
+name: explore
+on: { workflow_dispatch: {}, push: { paths: ['.github/workflows/explore.yml', 'tests/explore.py'] } }
+jobs:
+  look:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, ubuntu-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: env
+        run: |
+          case "$(uname -s)-$(uname -m)" in Darwin-arm64) p=osx-arm64;; Darwin-*) p=osx-64;; Linux-x86_64) p=linux-64;; *) p=linux-aarch64;; esac
+          mkdir -p mm && curl -Ls "https://micro.mamba.pm/api/micromamba/$p/latest" | tar -xj -C mm bin/micromamba
+          ./mm/bin/micromamba create -y -q -r "$PWD/mm" -p "$HOME/cppnb" -c conda-forge --override-channels python=3.13 xeus-cpp=0.10.0 cppinterop=1.9.0 jupyter_client nbclient
+      - name: look
+        run: |
+          E="$HOME/cppnb"; ls $E/share/jupyter/kernels; cat $E/share/jupyter/kernels/xcpp20/kernel.json; ls $E/lib/clang $E/lib/clang/*/ || true; ls $E/include/c++ 2>/dev/null || true; du -sh $E
+          uname -a; which c++ g++ clang++; c++ --version | head -1; xcode-select -p || true
+          if [ "$(uname)" = Darwin ]; then X=dylib; N="nm -gU"; U="nm -gu"; codesign -dv $E/bin/xcpp 2>&1 | head; otool -L $E/lib/libxeus-cpp.dylib; else X=so; N="nm -D --defined-only"; U="nm -D --undefined-only"; ldd $E/bin/xcpp | head -40; readelf -d $E/lib/libxeus-cpp.so $E/lib/libclangCppInterOp.so| grep -iE "flags|bind|symbolic"; fi
+          $N $E/lib/libclangCppInterOp.$X | grep -E "Process|Capture|CodeComplete|GetNamed|GetClassMethods|GetFunctionReturnType|GetPointeeType|GetScopeFromType|GetDatamembers|IsPublic|GetNumBases|GetBaseClass|7GetName" | head -40
+          $U $E/lib/libxeus-cpp.$X | grep -E "CppI|Cpp3" | head -30
+      - name: behaviour
+        run: cd tests && "$HOME/cppnb/bin/python" explore.py xcpp20
+        env: { JUPYTER_PLATFORM_DIRS: '1' }
