@@ -16,7 +16,8 @@ if /i "%~1"=="uninstall" (
   echo Removed. & exit /b 0
 )
 set "VC="
-for /f "usebackq delims=" %%i in (`""%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -find VC\Auxiliary\Build\vcvars64.bat" 2^>nul`) do set "VC=%%i"
+set "VW=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+for /f "usebackq delims=" %%i in (`call "%VW%" -latest -prerelease -products * -find VC\Auxiliary\Build\vcvars64.bat 2^>nul`) do set "VC=%%i"
 if not defined VC (
   echo The Microsoft C++ compiler is missing. Install it with this command, then run this file again:
   echo.
@@ -159,7 +160,7 @@ def self_test(helper):
     main = '#include <iostream>\n#include <stdexcept>\nusing namespace std;\nint main() { cout << "hello" << endl; return 0; }'
     cells = [(main, 'hello\n'), (main, 'hello\n'), ('try { throw runtime_error("boom"); } catch (const exception& e) { cout << e.what(); }', 'boom'), ('6*7', '42\n')] if helper else [('#include <iostream>', ''), ('std::cout << 42;', '42')]
     nb = v.new_notebook(cells=[v.new_code_cell(c) for c, _ in cells])
-    try: nbclient.NotebookClient(nb, timeout=60, startup_timeout=90, kernel_name=KERNEL).execute()
+    try: nbclient.NotebookClient(nb, timeout=60, startup_timeout=90, kernel_name=KERNEL).execute(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e: return '%s: %s' % (type(e).__name__, str(e)[-1500:])
     for c, (_, want) in zip(nb.cells, cells):
         got = ''.join(o.get('text', '') for o in c.outputs)
@@ -968,6 +969,7 @@ inline void show(tag) {}
 #include <sys/time.h>
 #include <typeinfo>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 #include "common.hpp"
 #ifdef __GLIBC__
@@ -1050,10 +1052,11 @@ static void on_interrupt(int, siginfo_t*, void* uc) {
     Dl_info i; if (!dladdr(program_counter(uc), &i) || ++g_int_tries > 400) stop("Interrupted");
     itimerval t{}; t.it_value.tv_usec = 5000; setitimer(ITIMER_REAL, &t, nullptr);
 }
+static std::string describe_current();
 static void on_terminate() {
     if (!g_guard || !g_guard->active) abort();
     std::string m = "std::terminate() was called: an exception left a noexcept function, or a joinable std::thread was destroyed";
-    if (std::current_exception()) { try { throw; } catch (const std::exception& e) { m = "Uncaught exception of type " + pretty(typeid(e).name()) + ": " + e.what(); } catch (...) { auto t = abi::__cxa_current_exception_type(); m = "Uncaught exception of type " + (t ? pretty(t->name()) : "unknown"); } }
+    if (std::current_exception()) m = "Uncaught exception of type " + describe_current();
     strncpy(g_guard->msg, m.c_str(), sizeof g_guard->msg - 1); stop(g_guard->msg);
 }
 static std::string pretty(const std::string& s) {
@@ -1149,15 +1152,22 @@ EXPORT char* HOOK(fgets)(char* s, int n, FILE* f) {
     if (Io io{ GUARDED && f == stdin }) { int i = 0; while (i < n - 1) { int c = std::cin.rdbuf()->sbumpc(); if (c == EOF) break; s[i++] = (char)c; if (c == '\n') break; } if (!i) return nullptr; s[i] = 0; return s; }
     return REAL(fgets)(s, n, f);
 }
+#ifdef __APPLE__
 EXPORT int HOOK(vfscanf)(FILE* f, const char* fmt, va_list a) { if (Io io{ GUARDED && f == stdin }) return scan(fmt, a); return REAL(vfscanf)(f, fmt, a); }
 EXPORT int HOOK(vscanf)(const char* fmt, va_list a) { return HOOK(vfscanf)(stdin, fmt, a); }
 EXPORT int HOOK(scanf)(const char* fmt, ...) { VA(HOOK(vfscanf)(stdin, fmt, a)); }
 EXPORT int HOOK(fscanf)(FILE* f, const char* fmt, ...) { VA(HOOK(vfscanf)(f, fmt, a)); }
-#ifdef __linux__        // names that glibc's headers substitute
-EXPORT int __isoc99_scanf(const char* fmt, ...) { VA(vfscanf(stdin, fmt, a)); }
-EXPORT int __isoc23_scanf(const char* fmt, ...) { VA(vfscanf(stdin, fmt, a)); }
-EXPORT int __isoc99_fscanf(FILE* f, const char* fmt, ...) { VA(vfscanf(f, fmt, a)); }
-EXPORT int __isoc23_fscanf(FILE* f, const char* fmt, ...) { VA(vfscanf(f, fmt, a)); }
+#else       // glibc's headers rename these functions depending on the language version, so export every name explicitly
+static int any_vfscanf(FILE* f, const char* fmt, va_list a) {
+    if (Io io{ GUARDED && f == stdin }) return scan(fmt, a);
+    static auto real = (int (*)(FILE*, const char*, va_list))dlsym(RTLD_NEXT, "__isoc99_vfscanf"); return real(f, fmt, a);
+}
+#define SCANF_NAMES(id, prefix) \
+    EXPORT int id##_vf(FILE* f, const char* fmt, va_list a) __asm__(prefix "vfscanf"); int id##_vf(FILE* f, const char* fmt, va_list a) { return any_vfscanf(f, fmt, a); } \
+    EXPORT int id##_v(const char* fmt, va_list a) __asm__(prefix "vscanf"); int id##_v(const char* fmt, va_list a) { return any_vfscanf(stdin, fmt, a); } \
+    EXPORT int id##_s(const char* fmt, ...) __asm__(prefix "scanf"); int id##_s(const char* fmt, ...) { VA(any_vfscanf(stdin, fmt, a)); } \
+    EXPORT int id##_f(FILE* f, const char* fmt, ...) __asm__(prefix "fscanf"); int id##_f(FILE* f, const char* fmt, ...) { VA(any_vfscanf(f, fmt, a)); }
+SCANF_NAMES(xs_plain, "") SCANF_NAMES(xs_99, "__isoc99_") SCANF_NAMES(xs_23, "__isoc23_")
 EXPORT int __printf_chk(int, const char* fmt, ...) { VA(vfprintf(stdout, fmt, a)); }
 EXPORT int __fprintf_chk(FILE* f, int, const char* fmt, ...) { VA(vfprintf(f, fmt, a)); }
 #endif
@@ -1197,6 +1207,32 @@ static int scan(const char* fmt, va_list a) {
     return done;
 }
 
+// A call to a declared but undefined function must not fail to link: that would also invalidate every library template
+// first used in the same cell. Give the JIT a stub that throws when called.
+static std::string g_undefined[128]; static int g_undefined_n;
+template <int N> static void undefined_stub() { throw std::logic_error("undefined function called: " + g_undefined[N]); }
+template <int... N> static void* stub_address(int n, std::integer_sequence<int, N...>) { static void* t[] = { (void*)&undefined_stub<N>... }; return t[n]; }
+static void* undefined_function(const char* name) {
+    if (strncmp(name, "_Z", 2) || name[2] == 'T' || name[2] == 'G') return nullptr;
+    std::string p = pretty(name); if (p.find('(') == p.npos) return nullptr;        // a variable
+    for (int i = 0; i < g_undefined_n; ++i) if (g_undefined[i] == p) return stub_address(i, std::make_integer_sequence<int, 128>());
+    if (g_undefined_n == 128) return nullptr; g_undefined[g_undefined_n] = p; return stub_address(g_undefined_n++, std::make_integer_sequence<int, 128>());
+}
+#ifndef __APPLE__
+static void* real_dlsym(void* h, const char* n) {
+    static void* (*f)(void*, const char*); if (!f) for (const char* v : { "GLIBC_2.34", "GLIBC_2.17", "GLIBC_2.2.5" }) if ((f = (decltype(f))dlvsym(RTLD_NEXT, "dlsym", v))) break; return f(h, n);
+}
+#endif
+extern "C" EXPORT void* HOOK(dlsym)(void* h, const char* n) NOEXC {
+#ifdef __APPLE__
+    void* r = dlsym(h, n);
+#else
+    void* r = real_dlsym(h, n);
+#endif
+    if (!r && n && g_running && GUARDED && in_compiler(__builtin_return_address(0))) r = undefined_function(n);
+    return r;
+}
+
 // ---- The hooks into xeus-cpp.
 #ifdef __APPLE__
 static int xcpp_process(const char* code) { return process_cell(code); }
@@ -1204,7 +1240,7 @@ static void xcpp_complete(std::vector<std::string>& o, const char* c, unsigned l
 #define PAIR(id, r, o) __attribute__((used, section("__DATA,__interpose"))) static struct { const void* a; const void* b; } id = { (const void*)(unsigned long)&r, (const void*)(unsigned long)&o };
 PAIR(ip_process, xcpp_process, CppImpl::Process)
 PAIR(ip_complete, xcpp_complete, CppImpl::CodeComplete)
-INTERPOSE(exit) INTERPOSE(_Exit) INTERPOSE(__assert_rtn) INTERPOSE(pthread_create) INTERPOSE(vfprintf) INTERPOSE(vprintf) INTERPOSE(printf) INTERPOSE(fprintf)
+INTERPOSE(dlsym) INTERPOSE(exit) INTERPOSE(_Exit) INTERPOSE(__assert_rtn) INTERPOSE(pthread_create) INTERPOSE(vfprintf) INTERPOSE(vprintf) INTERPOSE(printf) INTERPOSE(fprintf)
 INTERPOSE(fputs) INTERPOSE(puts) INTERPOSE(fputc) INTERPOSE(putc) INTERPOSE(putchar) INTERPOSE(fwrite) INTERPOSE(fflush) INTERPOSE(fgetc) INTERPOSE(getc) INTERPOSE(getchar) INTERPOSE(fgets)
 INTERPOSE(vfscanf) INTERPOSE(vscanf) INTERPOSE(scanf) INTERPOSE(fscanf)
 #else

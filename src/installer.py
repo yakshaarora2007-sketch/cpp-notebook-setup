@@ -84,7 +84,7 @@ def self_test(helper):
     main = '#include <iostream>\n#include <stdexcept>\nusing namespace std;\nint main() { cout << "hello" << endl; return 0; }'
     cells = [(main, 'hello\n'), (main, 'hello\n'), ('try { throw runtime_error("boom"); } catch (const exception& e) { cout << e.what(); }', 'boom'), ('6*7', '42\n')] if helper else [('#include <iostream>', ''), ('std::cout << 42;', '42')]
     nb = v.new_notebook(cells=[v.new_code_cell(c) for c, _ in cells])
-    try: nbclient.NotebookClient(nb, timeout=60, startup_timeout=90, kernel_name=KERNEL).execute()
+    try: nbclient.NotebookClient(nb, timeout=60, startup_timeout=90, kernel_name=KERNEL).execute(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e: return '%s: %s' % (type(e).__name__, str(e)[-1500:])
     for c, (_, want) in zip(nb.cells, cells):
         got = ''.join(o.get('text', '') for o in c.outputs)

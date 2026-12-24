@@ -16,7 +16,8 @@ if /i "%~1"=="uninstall" (
   echo Removed. & exit /b 0
 )
 set "VC="
-for /f "usebackq delims=" %%i in (`""%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -prerelease -products * -find VC\Auxiliary\Build\vcvars64.bat" 2^>nul`) do set "VC=%%i"
+set "VW=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+for /f "usebackq delims=" %%i in (`call "%VW%" -latest -prerelease -products * -find VC\Auxiliary\Build\vcvars64.bat 2^>nul`) do set "VC=%%i"
 if not defined VC (
   echo The Microsoft C++ compiler is missing. Install it with this command, then run this file again:
   echo.
