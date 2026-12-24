@@ -13,6 +13,7 @@ struct Api {        // the functions of CppInterOp that we call
     void (*Complete)(std::vector<std::string>&, const char*, unsigned, unsigned);
 };
 static Api api;
+static std::string& helper_dir() { static std::string d; return d; }     // a function: set before other globals are initialised
 static void debug(const std::string& s) { static const char* p = getenv("CPP_NOTEBOOK_LOG"); if (p) if (FILE* f = fopen(p, "a")) { fprintf(f, "%s\n", s.c_str()); fclose(f); } }     // for bug reports
 static int run(const std::string& code, std::string& err);
 static std::string pretty(const std::string& symbol);
@@ -31,13 +32,13 @@ static std::string tidy(const std::string& e) {       // drop clang-repl noise t
         if (l.find("Failed to materialize symbols") != std::string::npos) continue;
         if (l.find("<<< inputs >>>") != std::string::npos || l.find("::process:Parsing failed") != std::string::npos || (l.rfind("In file included from cell:", 0) == 0)) continue; r += l + "\n"; } return r;
 }
-static cells::State g_state; static bool g_show; static std::string g_dir;
+static cells::State g_state; static bool g_show;
 static int process_cell(const char* code) {
     auto emit = [](const std::string& e) { auto t = tidy(e); if (!t.empty()) { fwrite(t.data(), 1, t.size(), stderr); fflush(stderr); } };
     std::vector<cells::Chunk> cs; std::string err;
     if (!cells::split(code, cs)) { emit(cells::g_why.empty() ? "error: this cell could not be understood\n" : cells::g_why); return 1; }
     if (cs.empty()) return 0;
-    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { std::string e; g_show = !run_again("#include \"" + g_dir + "show.hpp\"", e); if (!g_show) debug("show.hpp: " + e); }
+    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { std::string e; g_show = !run_again("#include \"" + helper_dir() + "show.hpp\"", e); if (!g_show) debug("show.hpp: " + e); }
     std::string first; int rc = 1; bool redef = false, reinit = false, updated = false;
     // Try: normal; new level for everything; and the same without recompiling dependent code from other cells.
     for (int attempt = 0; attempt < 4; ++attempt) {

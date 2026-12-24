@@ -428,7 +428,7 @@ extern "C" char* __unDName(char*, const char*, int, void* (*)(size_t), void (*)(
 static std::string pretty(const std::string& m) { char b[1024]; return __unDName(b, m.c_str(), sizeof b, malloc, free, 0x0880 | 0x0002 | 0x0004 | 0x0080 | 0x0100) ? b : m; }
 #include "common.hpp"
 static void install_cells(HMODULE self) {
-    HMODULE ci = GetModuleHandleW(L"clangCppInterOp.dll"); char path[MAX_PATH]; GetModuleFileNameA(self, path, MAX_PATH); g_dir = path; g_dir.erase(g_dir.find_last_of("\\/") + 1); for (auto& c : g_dir) if (c == '\\') c = '/';
+    HMODULE ci = GetModuleHandleW(L"clangCppInterOp.dll"); char path[MAX_PATH]; GetModuleFileNameA(self, path, MAX_PATH); helper_dir() = path; helper_dir().erase(helper_dir().find_last_of("\\/") + 1); for (auto& c : helper_dir()) if (c == '\\') c = '/';
     o_process = (ProcessFn)GetProcAddress(ci, "?Process@CppImpl@@YAHPEBD@Z"); o_begin = (BeginCap)GetProcAddress(ci, "?BeginStdStreamCapture@CppImpl@@YAXW4CaptureStreamKind@1@@Z");
     o_end = (EndCap)GetProcAddress(ci, "?EndStdStreamCapture@CppImpl@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
     g_main_tid = GetCurrentThreadId(); DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main_thread, 0, FALSE, DUPLICATE_SAME_ACCESS);

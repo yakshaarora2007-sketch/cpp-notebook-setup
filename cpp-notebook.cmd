@@ -538,6 +538,7 @@ struct Api {        // the functions of CppInterOp that we call
     void (*Complete)(std::vector<std::string>&, const char*, unsigned, unsigned);
 };
 static Api api;
+static std::string& helper_dir() { static std::string d; return d; }     // a function: set before other globals are initialised
 static void debug(const std::string& s) { static const char* p = getenv("CPP_NOTEBOOK_LOG"); if (p) if (FILE* f = fopen(p, "a")) { fprintf(f, "%s\n", s.c_str()); fclose(f); } }     // for bug reports
 static int run(const std::string& code, std::string& err);
 static std::string pretty(const std::string& symbol);
@@ -556,13 +557,13 @@ static std::string tidy(const std::string& e) {       // drop clang-repl noise t
         if (l.find("Failed to materialize symbols") != std::string::npos) continue;
         if (l.find("<<< inputs >>>") != std::string::npos || l.find("::process:Parsing failed") != std::string::npos || (l.rfind("In file included from cell:", 0) == 0)) continue; r += l + "\n"; } return r;
 }
-static cells::State g_state; static bool g_show; static std::string g_dir;
+static cells::State g_state; static bool g_show;
 static int process_cell(const char* code) {
     auto emit = [](const std::string& e) { auto t = tidy(e); if (!t.empty()) { fwrite(t.data(), 1, t.size(), stderr); fflush(stderr); } };
     std::vector<cells::Chunk> cs; std::string err;
     if (!cells::split(code, cs)) { emit(cells::g_why.empty() ? "error: this cell could not be understood\n" : cells::g_why); return 1; }
     if (cs.empty()) return 0;
-    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { std::string e; g_show = !run_again("#include \"" + g_dir + "show.hpp\"", e); if (!g_show) debug("show.hpp: " + e); }
+    if (!g_show && !cs.back().semi && cs.back().kind == cells::Stmt && !cs.back().control) { std::string e; g_show = !run_again("#include \"" + helper_dir() + "show.hpp\"", e); if (!g_show) debug("show.hpp: " + e); }
     std::string first; int rc = 1; bool redef = false, reinit = false, updated = false;
     // Try: normal; new level for everything; and the same without recompiling dependent code from other cells.
     for (int attempt = 0; attempt < 4; ++attempt) {
@@ -1273,7 +1274,7 @@ namespace CppImpl { EXPORT int Process(const char* code) { return process_cell(c
 #endif
 __attribute__((constructor)) static void start() {
     unsetenv("LD_PRELOAD"); unsetenv("DYLD_INSERT_LIBRARIES");      // not for the programs a cell starts
-    Dl_info i; if (dladdr((void*)&start, &i) && i.dli_fname) { g_dir = i.dli_fname; g_dir.erase(g_dir.find_last_of('/') + 1); }
+    Dl_info i; if (dladdr((void*)&start, &i) && i.dli_fname) { helper_dir() = i.dli_fname; helper_dir().erase(helper_dir().find_last_of('/') + 1); }
 #define FN(name) &CppImpl::name
     api.GetNamed = FN(GetNamed); api.GetRet = FN(GetFunctionReturnType); api.GetPointee = FN(GetPointeeType); api.GetScope = FN(GetScopeFromType);
     api.GetMethods = FN(GetClassMethods); api.GetName = FN(GetName); api.IsPublic = FN(IsPublicMethod); api.NumBases = FN(GetNumBases); api.Base = FN(GetBaseClass);
@@ -1715,7 +1716,7 @@ extern "C" char* __unDName(char*, const char*, int, void* (*)(size_t), void (*)(
 static std::string pretty(const std::string& m) { char b[1024]; return __unDName(b, m.c_str(), sizeof b, malloc, free, 0x0880 | 0x0002 | 0x0004 | 0x0080 | 0x0100) ? b : m; }
 #include "common.hpp"
 static void install_cells(HMODULE self) {
-    HMODULE ci = GetModuleHandleW(L"clangCppInterOp.dll"); char path[MAX_PATH]; GetModuleFileNameA(self, path, MAX_PATH); g_dir = path; g_dir.erase(g_dir.find_last_of("\\/") + 1); for (auto& c : g_dir) if (c == '\\') c = '/';
+    HMODULE ci = GetModuleHandleW(L"clangCppInterOp.dll"); char path[MAX_PATH]; GetModuleFileNameA(self, path, MAX_PATH); helper_dir() = path; helper_dir().erase(helper_dir().find_last_of("\\/") + 1); for (auto& c : helper_dir()) if (c == '\\') c = '/';
     o_process = (ProcessFn)GetProcAddress(ci, "?Process@CppImpl@@YAHPEBD@Z"); o_begin = (BeginCap)GetProcAddress(ci, "?BeginStdStreamCapture@CppImpl@@YAXW4CaptureStreamKind@1@@Z");
     o_end = (EndCap)GetProcAddress(ci, "?EndStdStreamCapture@CppImpl@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ");
     g_main_tid = GetCurrentThreadId(); DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main_thread, 0, FALSE, DUPLICATE_SAME_ACCESS);

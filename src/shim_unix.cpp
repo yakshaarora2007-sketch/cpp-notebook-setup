@@ -308,7 +308,7 @@ namespace CppImpl { EXPORT int Process(const char* code) { return process_cell(c
 #endif
 __attribute__((constructor)) static void start() {
     unsetenv("LD_PRELOAD"); unsetenv("DYLD_INSERT_LIBRARIES");      // not for the programs a cell starts
-    Dl_info i; if (dladdr((void*)&start, &i) && i.dli_fname) { g_dir = i.dli_fname; g_dir.erase(g_dir.find_last_of('/') + 1); }
+    Dl_info i; if (dladdr((void*)&start, &i) && i.dli_fname) { helper_dir() = i.dli_fname; helper_dir().erase(helper_dir().find_last_of('/') + 1); }
 #define FN(name) &CppImpl::name
     api.GetNamed = FN(GetNamed); api.GetRet = FN(GetFunctionReturnType); api.GetPointee = FN(GetPointeeType); api.GetScope = FN(GetScopeFromType);
     api.GetMethods = FN(GetClassMethods); api.GetName = FN(GetName); api.IsPublic = FN(IsPublicMethod); api.NumBases = FN(GetNumBases); api.Base = FN(GetBaseClass);
