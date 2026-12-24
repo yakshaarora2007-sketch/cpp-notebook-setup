@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <cxxabi.h>
 #include <exception>
 #include <dlfcn.h>
@@ -98,11 +99,16 @@ static void on_crash(int sig, siginfo_t* si, void* uc) {
 }
 // Stop button. Jumping out of the middle of malloc or a library lock would be unsafe, so wait (up to 2 s) until the
 // thread is in the cell's own code, which belongs to no loaded library.
+static timespec g_int_start;        // real time, not timer ticks: their length differs between systems
+static bool waited_too_long() {
+    timespec n; clock_gettime(CLOCK_MONOTONIC, &n); if (!g_int_tries) { g_int_tries = 1; g_int_start = n; }
+    return (n.tv_sec - g_int_start.tv_sec) * 1000 + (n.tv_nsec - g_int_start.tv_nsec) / 1000000 > 2000;
+}
 static void on_interrupt(int, siginfo_t*, void* uc) {
     if (!g_running) return;
     if (!pthread_equal(pthread_self(), g_main)) { pthread_kill(g_main, SIGINT); return; }
     if (!g_guard || !g_guard->active) return;
-    Dl_info i; if (!dladdr(program_counter(uc), &i) || ++g_int_tries > 8000) stop("Interrupted");
+    Dl_info i; if (!dladdr(program_counter(uc), &i) || waited_too_long()) stop("Interrupted");
     itimerval t{}; t.it_value.tv_usec = 250; setitimer(ITIMER_REAL, &t, nullptr);
 }
 static std::string describe_current();

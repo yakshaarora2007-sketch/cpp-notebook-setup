@@ -30,11 +30,11 @@ if exist "%D%" if not exist "%D%\.cpp-notebook" echo The folder %D% already exis
 if not exist "%D%" mkdir "%D%" || exit /b 1
 echo cpp-notebook> "%D%\.cpp-notebook"
 echo [1/4] Downloading the package manager...
-if not exist "%D%\Library\bin\micromamba.exe" curl.exe -fsSL --retry 3 -o "%D%\micromamba.tar.bz2" https://micro.mamba.pm/api/micromamba/win-64/latest || exit /b 1
-if not exist "%D%\Library\bin\micromamba.exe" "%SystemRoot%\System32\tar.exe" -xf "%D%\micromamba.tar.bz2" -C "%D%" Library/bin/micromamba.exe || exit /b 1
+if not exist "%D%\micromamba.exe" curl.exe -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 30 --retry 5 -o "%D%\micromamba.part" https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-win-64.exe || (echo The download failed. Check your internet connection and run this file again. & exit /b 1)
+if not exist "%D%\micromamba.exe" ren "%D%\micromamba.part" micromamba.exe || exit /b 1
 echo [2/4] Installing xeus-cpp and JupyterLab in %D% (a few minutes)...
 if not exist "%D%\env-complete" if exist "%D%\env" rmdir /s /q "%D%\env"
-if not exist "%D%\env-complete" "%D%\Library\bin\micromamba.exe" create -y -q --no-rc -p "%D%\env" -c conda-forge --override-channels python=3.13 xeus-cpp=0.10.0 cppinterop=1.9.0 xeus=6.0.6 xeus-zmq=4.0.2 jupyterlab nbclient || exit /b 1
+if not exist "%D%\env-complete" "%D%\micromamba.exe" create -y -q --no-rc -p "%D%\env" -c conda-forge --override-channels python=3.13 xeus-cpp=0.10.0 cppinterop=1.9.0 xeus=6.0.6 xeus-zmq=4.0.2 jupyterlab nbclient || exit /b 1
 echo ok> "%D%\env-complete"
 "%D%\env\python.exe" -c "%PY%" "%~f0" "%D%" install
 set "RC=%ERRORLEVEL%"
@@ -68,7 +68,7 @@ mkdir -p "$D"; echo cpp-notebook > "$D/.cpp-notebook"; export MAMBA_ROOT_PREFIX=
 echo "[1/4] Downloading the package manager..."
 if [ ! -x "$D/micromamba" ]; then
   U="https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-$P"
-  if command -v curl >/dev/null; then curl -fsSL --retry 3 -o "$D/micromamba.part" "$U"; else wget -qO "$D/micromamba.part" "$U"; fi
+  if command -v curl >/dev/null; then curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 30 --retry 5 -o "$D/micromamba.part" "$U"; else wget -q --timeout=30 --tries=5 -O "$D/micromamba.part" "$U"; fi || fail "The download failed. Check your internet connection and run this file again."
   chmod +x "$D/micromamba.part"; mv "$D/micromamba.part" "$D/micromamba"
 fi
 echo "[2/4] Installing xeus-cpp and JupyterLab in $D (a few minutes)..."
@@ -977,6 +977,7 @@ inline void show(tag) {}
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <cxxabi.h>
 #include <exception>
 #include <dlfcn.h>
@@ -1064,11 +1065,16 @@ static void on_crash(int sig, siginfo_t* si, void* uc) {
 }
 // Stop button. Jumping out of the middle of malloc or a library lock would be unsafe, so wait (up to 2 s) until the
 // thread is in the cell's own code, which belongs to no loaded library.
+static timespec g_int_start;        // real time, not timer ticks: their length differs between systems
+static bool waited_too_long() {
+    timespec n; clock_gettime(CLOCK_MONOTONIC, &n); if (!g_int_tries) { g_int_tries = 1; g_int_start = n; }
+    return (n.tv_sec - g_int_start.tv_sec) * 1000 + (n.tv_nsec - g_int_start.tv_nsec) / 1000000 > 2000;
+}
 static void on_interrupt(int, siginfo_t*, void* uc) {
     if (!g_running) return;
     if (!pthread_equal(pthread_self(), g_main)) { pthread_kill(g_main, SIGINT); return; }
     if (!g_guard || !g_guard->active) return;
-    Dl_info i; if (!dladdr(program_counter(uc), &i) || ++g_int_tries > 8000) stop("Interrupted");
+    Dl_info i; if (!dladdr(program_counter(uc), &i) || waited_too_long()) stop("Interrupted");
     itimerval t{}; t.it_value.tv_usec = 250; setitimer(ITIMER_REAL, &t, nullptr);
 }
 static std::string describe_current();
