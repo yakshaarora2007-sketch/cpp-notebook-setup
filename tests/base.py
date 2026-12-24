@@ -1,5 +1,5 @@
 """Runs groups of cells, each group in its own kernel, several at a time."""
-import queue, re, subprocess, sys, time
+import queue, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from jupyter_client.manager import KernelManager
 def run(name, cells, kernel, ready=60, limit=40):

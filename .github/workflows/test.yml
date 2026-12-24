@@ -1,0 +1,25 @@
+name: test
+on: { workflow_dispatch: {}, push: { paths: ['src/**', 'tests/**', 'cpp-notebook.cmd', '.github/workflows/test.yml'] } }
+concurrency: { group: test, cancel-in-progress: true }
+jobs:
+  install:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: install (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: sh cpp-notebook.cmd
+      - name: install (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call cpp-notebook.cmd install
+      - name: test
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then PY=/c/cpp-notebook/env/python.exe; else PY="$HOME/.cpp-notebook/env/bin/python"; fi
+          cd tests && "$PY" -W ignore test_kernel.py
+      - name: uninstall
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c "cpp-notebook.cmd uninstall"; [ ! -e /c/cpp-notebook ]; else sh cpp-notebook.cmd uninstall; [ ! -e "$HOME/.cpp-notebook" ]; fi
